@@ -1,0 +1,18 @@
+{
+  "device_name": "Bedroom speaker",
+  "language": "en",
+  "volume": null,
+  "message_template": "{app}. {title}. {body}",
+  "read_body": true,
+  "max_chars": 200,
+  "allowed_apps": [],
+  "blocked_apps": [],
+  "per_app_cooldown_seconds": 5,
+  "quiet_hours": {
+    "enabled": false,
+    "start": "23:00",
+    "end": "07:00"
+  },
+  "poll_interval_seconds": 1.0,
+  "http_port": 8765
+}
