@@ -45,3 +45,22 @@ Restart the app after editing.
 - Speaking interrupts music playing on that speaker.
 - Logs go to `notify_home.log`.
 - First-time setup on another PC: `py -3.13 -m venv .venv` then `.venv\Scripts\pip install -r requirements.txt`.
+
+## Answer Claude by voice
+
+When Claude Code asks you a question, the Google Home reads it out with the options, and your **PC microphone** listens for the answer.
+
+- Say an option ("two", "option one", "green"), or say your own answer.
+- Say "keyboard" or stay silent, and the question appears in the terminal as usual.
+- Hook: `PreToolUse` on `AskUserQuestion` in `~/.claude/settings.json`, running `claude_voice_hook.py`.
+- Settings: `"claude_voice"` in `config.json`. Set `"enabled": false` to turn it off. `mic_index` picks a different mic.
+- Test without Claude: `.venv\Scripts\python.exe claude_voice_hook.py --demo`
+- Log: `claude_voice.log`
+- In the terminal, the answer shows up as a "denied" question with your voice answer attached. That's expected: it's how the answer reaches Claude.
+
+### Thai (ภาษาไทย)
+
+- Pick **Answer language** in the app: English, Thai, or Thai + English. "Thai + English" checks each answer in both languages.
+- Thai answers work: "สีฟ้า", "ข้อสอง", "หนึ่งกับสาม", "ใช่", "ไม่", or "พิมพ์เอง" to switch to the keyboard.
+- Questions and notifications written in Thai are read in a Thai voice (set `"auto_thai": false` in config.json to turn this off).
+- Config: `"speech_languages": ["th-TH", "en-US"]` under `"claude_voice"`.

@@ -24,9 +24,16 @@ from tkinter import messagebox, scrolledtext, ttk
 
 import pychromecast
 
+import claude_voice_hook as cv
 import notify_home as nh
 
 APP_NAME = "GoogleHomeNotify"
+DEFAULT_MIC = "Windows default"
+LANGUAGES = {  # label in the app -> speech languages to try, in order
+    "English": ["en-US"],
+    "Thai (ภาษาไทย)": ["th-TH"],
+    "Thai + English": ["th-TH", "en-US"],
+}
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 OLD_STARTUP_LNK = Path(os.environ.get("APPDATA", "")) / r"Microsoft\Windows\Start Menu\Programs\Startup\GoogleHomeNotify.lnk"
 
@@ -89,6 +96,11 @@ class App:
     def __init__(self, root: tk.Tk, minimized: bool):
         self.root = root
         self.cfg = nh.load_config()
+        try:
+            nh.CONFIG_POINTER.parent.mkdir(parents=True, exist_ok=True)
+            nh.CONFIG_POINTER.write_text(str(nh.CONFIG_PATH), encoding="utf-8")
+        except OSError:
+            pass
         self.speaker: nh.Speaker | None = None
         self.server_started = False
         self.stop_event = threading.Event()
@@ -107,7 +119,7 @@ class App:
     def _build(self):
         r = self.root
         r.title("Google Home Notifications")
-        r.geometry("560x440")
+        r.geometry("560x580")
         r.minsize(460, 360)
         pad = {"padx": 10, "pady": 4}
 
@@ -126,6 +138,32 @@ class App:
         self.find_btn = ttk.Button(dev, text="Find speakers", command=self.find_devices)
         self.find_btn.pack(side="left", padx=3)
         ttk.Button(dev, text="Test", command=self.test).pack(side="left", padx=(3, 6))
+
+        voice = self.cfg.setdefault("claude_voice", dict(cv.DEFAULTS))
+        mic = ttk.LabelFrame(r, text="Answer Claude by voice")
+        mic.pack(fill="x", **pad)
+        self.voice_on = tk.BooleanVar(value=voice.get("enabled", True))
+        ttk.Checkbutton(mic, text="Read Claude's questions on the speaker and listen for my answer",
+                        variable=self.voice_on, command=self.on_voice_toggle).pack(anchor="w", padx=6, pady=(6, 2))
+        row = ttk.Frame(mic)
+        row.pack(fill="x", padx=6, pady=(2, 6))
+        ttk.Label(row, text="Microphone:").pack(side="left")
+        self.mic = tk.StringVar(value=voice.get("mic_name") or DEFAULT_MIC)
+        self.mic_box = ttk.Combobox(row, textvariable=self.mic, state="readonly",
+                                    values=self._mic_choices(), postcommand=self._refresh_mics)
+        self.mic_box.pack(side="left", fill="x", expand=True, padx=6)
+        self.mic_box.bind("<<ComboboxSelected>>", lambda e: self.on_mic_change())
+        self.mic_test_btn = ttk.Button(row, text="Test mic", command=self.test_mic)
+        self.mic_test_btn.pack(side="left")
+        row2 = ttk.Frame(mic)
+        row2.pack(fill="x", padx=6, pady=(0, 6))
+        ttk.Label(row2, text="Answer language:").pack(side="left")
+        current = cv.speech_languages(voice)
+        label = next((k for k, v in LANGUAGES.items() if v == current), "English")
+        self.lang = tk.StringVar(value=label)
+        lang_box = ttk.Combobox(row2, textvariable=self.lang, state="readonly", values=list(LANGUAGES), width=18)
+        lang_box.pack(side="left", padx=6)
+        lang_box.bind("<<ComboboxSelected>>", lambda e: self.on_lang_change())
 
         self.autostart = tk.BooleanVar(value=autostart_enabled())
         if self.autostart.get():
@@ -233,6 +271,50 @@ class App:
         self.device_box.configure(values=names)
         if self.device.get() not in names:
             self.device.set(names[0])
+
+    # ---- microphone
+    def _mic_choices(self) -> list[str]:
+        try:
+            return [DEFAULT_MIC] + cv.list_microphones()
+        except Exception as exc:
+            nh.log.warning("Couldn't list microphones: %s", exc)
+            return [DEFAULT_MIC]
+
+    def _refresh_mics(self):
+        self.mic_box.configure(values=self._mic_choices())
+
+    def on_mic_change(self):
+        name = self.mic.get()
+        self.cfg["claude_voice"]["mic_name"] = None if name == DEFAULT_MIC else name
+        save_config(self.cfg)
+        nh.log.info("Microphone: %s", name)
+
+    def on_lang_change(self):
+        self.cfg["claude_voice"]["speech_languages"] = LANGUAGES[self.lang.get()]
+        self.cfg["claude_voice"].pop("speech_language", None)
+        save_config(self.cfg)
+        nh.log.info("Answer language: %s", self.lang.get())
+
+    def on_voice_toggle(self):
+        self.cfg["claude_voice"]["enabled"] = self.voice_on.get()
+        save_config(self.cfg)
+        nh.log.info("Answer Claude by voice: %s", "ON" if self.voice_on.get() else "OFF")
+
+    def test_mic(self):
+        self.mic_test_btn.configure(state="disabled", text="Listening...")
+        voice = dict(cv.DEFAULTS)
+        voice.update(self.cfg.get("claude_voice") or {})
+        nh.log.info("Mic test: say something now (%s)", self.mic.get())
+
+        def work():
+            try:
+                heard = cv.listen(voice)
+                nh.log.info("Mic test heard: %s", " | ".join(heard) or "(nothing)")
+            except Exception as exc:
+                nh.log.warning("Mic test failed: %s", exc)
+            self.root.after(0, lambda: self.mic_test_btn.configure(state="normal", text="Test mic"))
+
+        threading.Thread(target=work, daemon=True).start()
 
     def on_autostart(self):
         try:

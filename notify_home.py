@@ -38,6 +38,8 @@ from winrt.windows.ui.notifications.management import (
 # When packaged as an .exe, keep config/log/audio next to the .exe, not in the temp unpack dir.
 ROOT = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 CONFIG_PATH = ROOT / "config.json"
+# The app writes its config location here so the Claude voice hook uses the same settings.
+CONFIG_POINTER = Path.home() / "AppData" / "Roaming" / "GoogleHomeNotify" / "config_location.txt"
 AUDIO_DIR = ROOT / "audio_cache"
 LOG_PATH = ROOT / "notify_home.log"
 
@@ -104,6 +106,14 @@ def start_audio_server(port: int) -> None:
 
 # --------------------------------------------------------------------------- speaker
 
+def voice_language(text: str, cfg: dict) -> str:
+    """Thai text gets the Thai voice (the English voice can't read it); otherwise use the config language."""
+    if cfg.get("auto_thai", True) and any("฀" <= ch <= "๿" for ch in text):
+        return "th"
+    return cfg["language"]
+
+
+
 class Speaker:
     """Speaks text on one Google Home. Runs its own worker so messages never overlap."""
 
@@ -141,10 +151,11 @@ class Speaker:
         self.browser = None
 
     def _tts_file(self, text: str) -> str:
-        name = hashlib.sha1(f"{self.cfg['language']}|{text}".encode()).hexdigest()[:16] + ".mp3"
+        lang = voice_language(text, self.cfg)
+        name = hashlib.sha1(f"{lang}|{text}".encode()).hexdigest()[:16] + ".mp3"
         path = AUDIO_DIR / name
         if not path.exists():
-            gTTS(text=text, lang=self.cfg["language"]).save(str(path))
+            gTTS(text=text, lang=lang).save(str(path))
         return name
 
     def _play(self, text: str) -> None:
@@ -280,6 +291,11 @@ async def watch(cfg: dict, speaker: Speaker, stop: threading.Event | None = None
                 app, title, body = extract(n)
                 log.info("New notification: [%s] %s | %s", app, title, body)
 
+                if ((cfg.get("claude_voice") or {}).get("enabled")
+                        and app.lower().startswith(("claude", "breeze"))
+                        and "input" in f"{title} {body}".lower()):
+                    log.info("  skipped (the voice hook reads Claude's question itself)")
+                    continue
                 if not app_allowed(cfg, app):
                     log.info("  skipped (app filter)")
                     continue

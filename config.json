@@ -14,5 +14,18 @@
     "end": "07:00"
   },
   "poll_interval_seconds": 1.0,
-  "http_port": 8765
+  "http_port": 8765,
+  "claude_voice": {
+    "enabled": true,
+    "listen_seconds": 8,
+    "max_answer_seconds": 15,
+    "retries": 1,
+    "mic_index": null,
+    "http_port": 8766,
+    "mic_name": "Microphone (Razer Seiren Mini)",
+    "speech_languages": [
+      "th-TH",
+      "en-US"
+    ]
+  }
 }

@@ -6,3 +6,5 @@ winrt-Windows.Foundation.Collections
 winrt-Windows.ApplicationModel
 winrt-Windows.UI.Notifications
 winrt-Windows.UI.Notifications.Management
+SpeechRecognition
+PyAudio
