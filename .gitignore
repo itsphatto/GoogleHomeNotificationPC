@@ -3,3 +3,6 @@ audio_cache/
 *.log
 __pycache__/
 .breezecode
+build/
+dist/
+*.spec

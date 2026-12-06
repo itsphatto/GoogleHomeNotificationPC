@@ -35,7 +35,8 @@ from winrt.windows.ui.notifications.management import (
     UserNotificationListenerAccessStatus,
 )
 
-ROOT = Path(__file__).resolve().parent
+# When packaged as an .exe, keep config/log/audio next to the .exe, not in the temp unpack dir.
+ROOT = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 CONFIG_PATH = ROOT / "config.json"
 AUDIO_DIR = ROOT / "audio_cache"
 LOG_PATH = ROOT / "notify_home.log"
@@ -248,7 +249,7 @@ def windows_toasts_enabled() -> bool:
         return True  # value missing = default (on)
 
 
-async def watch(cfg: dict, speaker: Speaker) -> None:
+async def watch(cfg: dict, speaker: Speaker, stop: threading.Event | None = None) -> None:
     if not windows_toasts_enabled():
         log.warning(
             "Windows notifications are turned OFF, so apps like Discord can't post any. "
@@ -267,7 +268,7 @@ async def watch(cfg: dict, speaker: Speaker) -> None:
     last_spoken: dict[str, float] = {}
     log.info("Watching notifications (%d already on screen ignored). Ctrl+C to stop.", len(seen))
 
-    while True:
+    while stop is None or not stop.is_set():
         try:
             current = await listener.get_notifications_async(NotificationKinds.TOAST)
             ids = set()
@@ -295,6 +296,7 @@ async def watch(cfg: dict, speaker: Speaker) -> None:
         except Exception as exc:
             log.warning("Poll error: %s", exc)
         await asyncio.sleep(cfg.get("poll_interval_seconds", 1.0))
+    log.info("Watcher stopped.")
 
 
 # --------------------------------------------------------------------------- CLI

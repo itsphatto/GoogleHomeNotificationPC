@@ -2,12 +2,20 @@
 
 Reads your Windows notifications (Discord, Teams, Outlook, anything) out loud on your Google Home.
 
-## Run it
+## App (.exe)
+
+- `build_exe.bat`: builds `dist\GoogleHomeNotify.exe` (one file, no console)
+- Double-click the .exe: Start/Stop, pick a speaker ("Find speakers"), "Test", and a
+  **"Start automatically when I sign in to Windows"** checkbox
+- `config.json` and `notify_home.log` are created next to the .exe
+- Auto-start opens it minimized and starts watching right away. If you move the .exe, open it once and the auto-start path updates itself.
+
+## Run it from source
 
 - `start.bat`: runs it in a window (close the window to stop)
 - `start.bat --list`: shows the Google Home names on your network
 - `start.bat --test "hello"`: speaks a test message
-- `install_autostart.bat`: starts it hidden every time you log in
+- `install_autostart.bat`: starts it hidden every time you log in (old method; the .exe checkbox replaces it)
 
 ## Requirements
 
