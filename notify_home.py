@@ -27,6 +27,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+import edge_tts
 import pychromecast
 from gtts import gTTS
 from winrt.windows.ui.notifications import KnownNotificationBindings, NotificationKinds
@@ -47,15 +48,20 @@ DEFAULT_CONFIG = {
     "device_name": "Bedroom speaker",
     "language": "en",
     "volume": None,
-    "message_template": "{app}. {title}. {body}",
+    "message_template": "{body}. From {title}, {app}",
+    "speech_speed": 1.25,       # 1.0 = normal
+    "voice": "en-GB-RyanNeural",       # male voice ("" = Google's female voice)
+    "voice_thai": "th-TH-NiwatNeural",
     "read_body": True,
     "max_chars": 200,
     "allowed_apps": [],
-    "blocked_apps": [],
+    "blocked_apps": ["Snipping Tool"],
     "per_app_cooldown_seconds": 5,
     "quiet_hours": {"enabled": False, "start": "23:00", "end": "07:00"},
     "poll_interval_seconds": 1.0,
     "http_port": 8765,
+    "address_as": "Sir",        # added to the end of every spoken message ("" to turn off)
+    "address_as_thai": "ครับท่าน",  # used instead for Thai messages
 }
 
 log = logging.getLogger("notify_home")
@@ -114,6 +120,23 @@ def voice_language(text: str, cfg: dict) -> str:
 
 
 
+def with_address(text: str, cfg: dict) -> str:
+    """'Opening YouTube.' -> 'Opening YouTube, Sir.' (Thai text gets the Thai form)."""
+    thai = any("฀" <= ch <= "๿" for ch in text)
+    name = (cfg.get("address_as_thai", "ครับท่าน") if thai else cfg.get("address_as", "Sir")) or ""
+    name = name.strip()
+    body = text.rstrip()
+    if not name or body.lower().rstrip(".!?").endswith(name.lower()):
+        return text
+    if thai:
+        return f"{body} {name}"
+    core = body.rstrip(".!?…")
+    end = body[len(core):] or "."
+    if end.startswith("..."):  # cut-off message: keep the dots, then add the name
+        return f"{body} {name}."
+    return f"{core}, {name}{end}"
+
+
 class Speaker:
     """Speaks text on one Google Home. Runs its own worker so messages never overlap."""
 
@@ -125,7 +148,7 @@ class Speaker:
         threading.Thread(target=self._worker, daemon=True).start()
 
     def say(self, text: str) -> None:
-        self.q.put(text)
+        self.q.put(with_address(text, self.cfg))
 
     def _connect(self):
         if self.cast is not None:
@@ -152,10 +175,23 @@ class Speaker:
 
     def _tts_file(self, text: str) -> str:
         lang = voice_language(text, self.cfg)
-        name = hashlib.sha1(f"{lang}|{text}".encode()).hexdigest()[:16] + ".mp3"
+        voice = self.cfg.get("voice_thai" if lang == "th" else "voice") or ""
+        if voice.split("-")[0] == lang.split("-")[0]:
+            try:
+                return self._cached(f"{voice}|{text}",
+                                    lambda p: edge_tts.Communicate(text, voice).save_sync(p))
+            except Exception as exc:  # better the wrong voice than silence
+                log.warning("Male voice failed, using Google voice: %s", exc)
+        return self._cached(f"{lang}|{text}", lambda p: gTTS(text=text, lang=lang).save(p))
+
+    @staticmethod
+    def _cached(key: str, synthesize) -> str:
+        name = hashlib.sha1(key.encode()).hexdigest()[:16] + ".mp3"
         path = AUDIO_DIR / name
         if not path.exists():
-            gTTS(text=text, lang=lang).save(str(path))
+            part = path.with_suffix(".part")  # a failed download must not be cached
+            synthesize(str(part))
+            part.replace(path)
         return name
 
     def _play(self, text: str) -> None:
@@ -175,10 +211,18 @@ class Speaker:
         # Wait for playback to finish so the next message doesn't cut this one off.
         deadline = time.time() + 60
         started = False
+        sped_up = False
+        speed = float(self.cfg.get("speech_speed", 1.0))
         while time.time() < deadline:
             state = mc.status.player_state if mc.status else None
             if state in ("PLAYING", "BUFFERING"):
                 started = True
+                if state == "PLAYING" and not sped_up and speed != 1.0:
+                    sped_up = True
+                    try:
+                        mc.set_playback_rate(speed, timeout=5)
+                    except Exception as exc:  # still speaks, just at normal speed
+                        log.warning("Could not change speed: %s", exc)
             elif started and state in ("IDLE", "UNKNOWN", None):
                 break
             elif not started and time.time() > deadline - 50:
@@ -228,16 +272,24 @@ def extract(notif) -> tuple[str, str, str]:
 def build_message(cfg: dict, app: str, title: str, body: str) -> str:
     if not cfg.get("read_body", True):
         body = ""
-    msg = cfg["message_template"].format(app=app, title=title, body=body)
-    msg = " ".join(msg.split())
-    while ". ." in msg:
-        msg = msg.replace(". .", ".")
-    msg = msg.strip(" .")
-    if msg and msg[-1] not in "!?":
-        msg += "."
-    limit = int(cfg.get("max_chars", 200))
-    if len(msg) > limit:
-        msg = msg[:limit].rsplit(" ", 1)[0] + "..."
+    if not body:  # title-only notification: the title is the message
+        title, body = "", title
+
+    body = body.rstrip(" .")  # avoid "message.. From"
+
+    def render(text: str) -> str:
+        msg = cfg["message_template"].format(app=app, title=title, body=text)
+        msg = " ".join(msg.split()).replace("From , ", "From ")
+        while ". ." in msg:
+            msg = msg.replace(". .", ".")
+        msg = msg.replace("!.", "!").replace("?.", "?").replace("....", "...").strip(" ")
+        msg = msg.lstrip(". ").rstrip(" .")
+        return msg if msg.endswith(("!", "?")) else msg + "."
+
+    msg = render(body)
+    over = len(msg) - int(cfg.get("max_chars", 200))
+    if over > 0:  # shorten the message itself so "From ..." is still spoken
+        msg = render(body[:max(len(body) - over - 3, 0)].rsplit(" ", 1)[0] + "...")
     return msg
 
 

@@ -2,11 +2,13 @@
   "device_name": "Bedroom speaker",
   "language": "en",
   "volume": null,
-  "message_template": "{app}. {title}. {body}",
+  "message_template": "{body}. From {title}, {app}",
   "read_body": true,
   "max_chars": 200,
   "allowed_apps": [],
-  "blocked_apps": [],
+  "blocked_apps": [
+    "Snipping Tool"
+  ],
   "per_app_cooldown_seconds": 5,
   "quiet_hours": {
     "enabled": false,
@@ -27,5 +29,10 @@
       "th-TH",
       "en-US"
     ]
-  }
+  },
+  "address_as": "Sir",
+  "address_as_thai": "ครับท่าน",
+  "speech_speed": 1.25,
+  "voice": "en-GB-RyanNeural",
+  "voice_thai": "th-TH-NiwatNeural"
 }

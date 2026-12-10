@@ -36,6 +36,7 @@ Reads your Windows notifications (Discord, Teams, Outlook, anything) out loud on
 | `per_app_cooldown_seconds` | Stops spam from busy chats |
 | `quiet_hours` | No speaking between `start` and `end` |
 | `message_template` | Default `"{app}. {title}. {body}"` |
+| `address_as` | Added to the end of every spoken message ("Discord. Bob. Hi there, Sir."). `""` turns it off. Thai messages use `address_as_thai` |
 
 Restart the app after editing.
 
